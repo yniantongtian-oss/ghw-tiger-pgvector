@@ -13,9 +13,6 @@ semantic trend over time - all inside PostgreSQL.
 import argparse, gzip, json, os, time
 from datetime import datetime
 from pathlib import Path
-import psycopg
-from pgvector.psycopg import register_vector
-from sentence_transformers import SentenceTransformer
 
 ROOT = Path(__file__).parent
 OUT = ROOT / "results"; OUT.mkdir(exist_ok=True)
@@ -34,6 +31,7 @@ def table(cur, sql, params=None, title=None):
     return rows
 
 def setup(cur, model):
+    import psycopg
     cur.execute("CREATE EXTENSION IF NOT EXISTS vector")
     try:
         cur.execute("CREATE EXTENSION IF NOT EXISTS vectorscale CASCADE"); vs = True
@@ -90,21 +88,43 @@ def short_plan(cur, sql, p, n=10):
     lines = [re.sub(r"'\[[^']*\]'::vector", "$query_embedding", r[0]) for r in cur.fetchall()]
     return "\n".join(lines[:n]) + ("\n..." if len(lines) > n else "")
 
+def parse_args(argv=None):
+    ap = argparse.ArgumentParser(description="Run the full demo or search a populated index")
+    ap.add_argument("--ask", help="search existing data without recreating the schema")
+    ap.add_argument("--since")
+    ap.add_argument("--until")
+    ap.add_argument("--min-points", type=int)
+    args = ap.parse_args(argv)
+    if args.ask is None and any(v is not None for v in (args.since, args.until, args.min_points)):
+        ap.error("search filters require --ask")
+    if args.ask is not None and not args.ask.strip():
+        ap.error("--ask requires a non-empty question")
+    if args.min_points is None:
+        args.min_points = 0
+    if args.min_points < 0:
+        ap.error("--min-points must be non-negative")
+    return args
+
+
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("--ask"); ap.add_argument("--since"); ap.add_argument("--until"); ap.add_argument("--min-points", type=int, default=0)
-    a = ap.parse_args()
+    a = parse_args()
+    import psycopg
+    from pgvector.psycopg import register_vector
+    from sentence_transformers import SentenceTransformer
+
     model = SentenceTransformer(MODEL)
     with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as conn:
-        conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
+        if a.ask is None:
+            conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
         register_vector(conn)
         run(conn, model, a)
 
 def run(conn, model, a):
     with conn.cursor() as cur:
-        if a.ask:
+        cur.execute("SET TimeZone='UTC'")
+        if a.ask is not None:
             sql, p = search(cur, model, a.ask, a.since, a.until, a.min_points, k=8)
             table(cur, sql, p, title=f"Results for: {a.ask}"); return
-        cur.execute("SET TimeZone='UTC'")
         log(f"# Hybrid vector + time-series search on Tiger Cloud\n\nRun at {time.strftime('%Y-%m-%d %H:%M:%S %Z')}\n\n## 1. Load\n")
         idx = setup(cur, model)
         log("\n## 2. Semantic search (cosine distance `<=>`, ANN index)\n")

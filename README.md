@@ -26,6 +26,12 @@ Results: [`results/RESULTS.md`](results/RESULTS.md). Ad-hoc search:
 
 No separate vector database — vectors, time-series and metadata live in the same table and the same SQL query.
 
+## Offline checks
+
+Run `python -m unittest` without database credentials. The [four-project report reader](https://github.com/yniantongtian-oss/ghw-tiger-cli-mcp#offline-reports) combines the saved weather, MCP, streaming and vector-search results from sibling checkouts.
+
+The full demo drops and recreates the `ghw26` schema. Use a disposable project database for that run. Once populated, `--ask` searches the existing index in UTC without creating extensions or rebuilding tables. Empty questions and filters without `--ask` are rejected before model loading.
+
 ## Run it
 ```bash
 cp .env.example .env && export $(grep -v '^#' .env | xargs)
@@ -33,7 +39,7 @@ pip install torch --index-url https://download.pytorch.org/whl/cpu   # optional:
 pip install -r requirements.txt
 python vector_search.py
 ```
-`ci/run-live.yml` runs it in GitHub Actions against the live service (secret: `DATABASE_URL`). Copy it to `.github/workflows/` to enable it.
+`.github/workflows/run-live.yml` runs it in GitHub Actions against the live service (secret: `DATABASE_URL`). Use **Actions → run-against-tiger-cloud → Run workflow** to launch the existing manual workflow.
 
 ## Stack
 Tiger Cloud (TimescaleDB) · pgvector · pgvectorscale (StreamingDiskANN) · hypertables · sentence-transformers all-MiniLM-L6-v2 · Python · psycopg 3
